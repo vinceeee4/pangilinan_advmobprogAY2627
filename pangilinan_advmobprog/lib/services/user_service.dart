@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants.dart';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -228,6 +229,12 @@ class UserService {
 
   final FirebaseAuth firebaseAuth = FirebaseAuth.instance;
 
+  // Lab 6: Firestore "Users" collection (one document per Firebase uid).
+  // The chat list reads this collection, so every Firebase account must
+  // have a document here.
+  final CollectionReference<Map<String, dynamic>> usersCollection =
+      FirebaseFirestore.instance.collection('Users');
+
   User? get currentUser => firebaseAuth.currentUser;
 
   Stream<User?> get authStateChanges => firebaseAuth.authStateChanges();
@@ -316,13 +323,22 @@ class UserService {
     await updateUsername(username: username); // displayName = username
 
     // Firebase Auth only stores email/displayName, so the other sign-up
-    // fields are kept on the device under "profile_<uid>".
-    await saveProfileDetails(credential.user!.uid, {
+    // fields are kept on the device under "profile_<uid>" ...
+    final details = {
       'firstName': firstName,
       'lastName': lastName,
       'age': age,
       'contactNo': contactNo,
       'username': username,
+    };
+    await saveProfileDetails(credential.user!.uid, details);
+
+    // ... and (Lab 6) in Firestore: Users/{uid}
+    await usersCollection.doc(credential.user!.uid).set({
+      'uid': credential.user!.uid,
+      'email': email,
+      ...details,
+      'createdAt': FieldValue.serverTimestamp(),
     });
 
     await credential.user!.reload();
@@ -332,7 +348,12 @@ class UserService {
   /// Converts a Firebase [User] (+ saved sign-up details) into the app's
   /// session map and saves it.
   Future<Map<String, dynamic>> saveFirebaseSession(User user) async {
-    final details = await getProfileDetails(user.uid);
+    // Lab 6: Firestore is the main source of profile details; the local
+    // copy is only a fallback (e.g. offline).
+    final details = {
+      ...await getProfileDetails(user.uid),
+      ...await _getFirestoreProfile(user.uid),
+    };
     final token = await user.getIdToken() ?? '';
     final emailName = (user.email ?? '').split('@').first;
 
@@ -353,7 +374,40 @@ class UserService {
     };
     await saveUserData(session);
     data = session;
+
+    // Lab 6: make sure this account has a Users/{uid} document
+    // (accounts created in Lab 5 did not have one yet).
+    await usersCollection.doc(user.uid).set({
+      'uid': user.uid,
+      'email': session['email'],
+      'username': session['username'],
+      'firstName': session['firstName'],
+      'lastName': session['lastName'],
+      'age': session['age'],
+      'contactNo': session['contactNo'],
+      'lastLoginAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
     return session;
+  }
+
+  Future<Map<String, dynamic>> _getFirestoreProfile(String uid) async {
+    try {
+      final doc = await usersCollection.doc(uid).get();
+      final data = doc.data() ?? {};
+      return {
+        for (final key in [
+          'firstName',
+          'lastName',
+          'age',
+          'contactNo',
+          'username',
+        ])
+          if (data[key] != null && data[key].toString().isNotEmpty)
+            key: data[key],
+      };
+    } catch (_) {
+      return {}; // offline / rules error -> use the local copy
+    }
   }
 
   // ENHANCEMENT 2: Firebase token refresh — forces a fresh ID token and
@@ -403,6 +457,7 @@ class UserService {
     if (user.isFirebase) {
       await updateUsername(username: newUsername);
       await saveProfileDetails(user.uid, {'username': newUsername});
+      await usersCollection.doc(user.uid).update({'username': newUsername});
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('username', newUsername);
     } else {
@@ -430,6 +485,12 @@ class UserService {
     final user = await getUser();
     if (user.isFirebase) {
       final uid = user.uid;
+      // Lab 6: verify the password first, then remove the Users/{uid} doc
+      // while still signed in, then delete the Auth account.
+      await currentUser!.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: user.email, password: password),
+      );
+      await usersCollection.doc(uid).delete(); // Lab 6: leave the chat list
       await deleteAccount(email: user.email, password: password);
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('profile_$uid');

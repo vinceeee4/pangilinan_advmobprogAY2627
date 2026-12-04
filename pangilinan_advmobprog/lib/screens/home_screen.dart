@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../constants.dart';
 import 'cart_screen.dart';
+import 'chat_screen.dart';
 import 'product_screen.dart';
 import 'profile_screen.dart';
 
@@ -29,12 +30,12 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  // ENHANCEMENT 2: Chat is no longer a bottom-navigation tab.
-  // It is opened from the FloatingActionButton instead.
+  // Lab 3 - ENHANCEMENT 2: Chat is opened from the FloatingActionButton.
+  // Lab 6: the FAB now redirects to the real Chat List UI.
   void _openChat() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const _ChatPlaceholderScreen()),
+      MaterialPageRoute(builder: (_) => const ChatScreen()),
     );
   }
 
@@ -127,48 +128,5 @@ class _HomeScreenState extends State<HomeScreen> {
       _selectedIndex = value;
     });
     _pageController.jumpToPage(value);
-  }
-}
-
-/// Simple centered icon + label used for pages that are not built yet.
-class _PlaceholderPage extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  const _PlaceholderPage({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 48.sp, color: Colors.grey),
-          SizedBox(height: 8.h),
-          CustomText(text: label, fontSize: 14.sp, color: Colors.grey),
-        ],
-      ),
-    );
-  }
-}
-
-/// Temporary chat page opened by the FAB (real chat comes in Lab 6).
-class _ChatPlaceholderScreen extends StatelessWidget {
-  const _ChatPlaceholderScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: CustomText(
-          text: 'Chat',
-          fontSize: 20.sp,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      body: const _PlaceholderPage(
-        icon: Icons.chat_bubble_outline,
-        label: 'Chat coming soon',
-      ),
-    );
   }
 }

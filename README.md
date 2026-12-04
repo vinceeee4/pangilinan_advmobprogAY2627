@@ -141,3 +141,42 @@ The pattern is still Model → Service → Screen, but the service layer now als
 - **Enhancement 1** – `UserService` has `signIn`, `createAccount`, `signOut`, `updateUsername`, `deleteAccount` and `resetPasswordFromCurrentPassword`. *Log Out* (profile and settings) calls `logout()`, which signs out of Firebase, clears the session/token and returns to `/signin`.
 - **Enhancement 2** – DummyJSON and Firebase both work from the sign-in screen (toggle), with token refresh for both. New `SignUpScreen` with first name, last name, age, contact no., username, email and password (live checklist: 8+ chars, upper, lower, number, special) + confirm password.
 - **Enhancement 3** – `ProfileScreen` loads data via `UserService.getUserData()`, shows different details for each login type (Firebase: age, contact no., UID; DummyJSON: gender, user id) and lets the user update the username, change the password and delete the account. Logout is also available in **Settings**.
+
+## Lab Activity 6: Firebase Part II (Cloud Firestore chat) — discussion
+
+**Setup:** Firestore Database created in the console (US region, production mode) with rules opened for the lab (`allow read, write: if true;`), then `flutter pub add cloud_firestore`.
+
+**Firestore structure used when a chat starts**
+
+```
+Users (collection)
+ └── {uid}                      ← one document per Firebase Auth account
+       uid, email, username, firstName, lastName, age, contactNo,
+       createdAt, lastLoginAt
+
+chat_rooms (collection)
+ └── {uidA_uidB}                ← the two uids SORTED and joined with "_"
+       participants: [senderUid, receiverUid]
+       lastMessage, lastSenderId, lastTimestamp   ← used for list previews
+       └── messages (sub-collection)
+             └── {autoId}
+                   senderId, senderEmail, receiverId,
+                   message, timestamp, seen, seenAt
+```
+
+1. **Users** – when someone signs up (or signs in for the first time after Lab 5), `UserService` writes `Users/{uid}`. The document id *and* the `uid` field are the Firebase Auth uid, which is how the chat links Firestore data back to the account. `ChatService.getUsersStream()` listens to this collection to build the chat list in real time.
+2. **Starting a chat** – tapping a user opens `ChatDetailScreen` with that user's map (`tappedUser`). The current uid comes from the saved session (`userService.value.getUserData()['uid']`).
+3. **Chat room id** – `ChatService.chatRoomIdFor(a, b)` puts both uids in a list, **sorts** it and joins it with `_`. Because of the sort, A→B and B→A produce the **same** id, so both people read and write the same room.
+4. **Sending** – `sendMessage()` builds a `MessageModel` (senderId, senderEmail, receiverId, message, timestamp, `seen: false`) and, in one batch, adds it to `chat_rooms/{roomId}/messages` and updates the room document's `participants` / `lastMessage` / `lastTimestamp`. Writing the parent document makes the room a real document (otherwise it's only a "phantom" path that holds the sub-collection) and lets the list show a preview of the last message.
+5. **Reading** – `getMessage()` streams the `messages` sub-collection ordered by `timestamp` descending into a reversed `ListView`, so new messages appear at the bottom instantly. `includeMetadataChanges: true` also delivers the moment a pending local write is confirmed by the server, which drives the *sending… → delivered* state. When the receiver opens the chat, `markAsSeen()` sets `seen: true` on the other person's messages, which turns the sender's ✓ into ✓✓ *Seen*.
+
+**What happens if you chat yourself?**
+
+The room id becomes `myUid_myUid` (both entries of the sorted list are the same), so Firestore creates a separate private room that only you are part of — it behaves like a "notes to self" chat. Every message has `senderId == receiverId == myUid`, so `isMe` is always true and every bubble is on the right side; there is no real "other person", so *seen* receipts mean nothing (the app skips marking them), and `participants` contains your uid twice. It doesn't break the database, but it is confusing and wastes reads/writes, which is why **Enhancement 1 removes the logged-in user from the chat list** (matched by uid and by email). If a self-chat is opened anyway, the detail screen shows a banner explaining that it is a private room.
+
+**Enhancements implemented**
+
+- **Enhancement 1 – User display**: the chat list shows every document in `Users` except the logged-in user, with an avatar initial, full name, last-message preview ("You: …") and time, sorted by most recent conversation.
+- **Enhancement 2 – Search**: a search bar at the top filters users live by first name, last name, full name, username or email, with a clear button and a "No users match" state.
+- **Enhancement 3 – Chat detail redesign**: avatar + name + email header; navy-gradient bubbles on the right for the sender and neutral bubbles on the left for the receiver, with a corner "tail" on the speaking side; date separators (Today / Yesterday / date); per-message time; sending states (🕓 sending… → ✓ delivered → gold ✓✓ seen, plus a *Sending… / Delivered / Seen* label under your latest message); fade + slide-in animation for new messages (from the right for sent, from the left for received) and animated status icons; rounded pill composer whose send button scales and turns gold when there is text.
+- The home screen **FloatingActionButton** now opens this Chat List UI (still hidden on the Cart page). Chat requires a Firebase account; DummyJSON users see a notice instead.
