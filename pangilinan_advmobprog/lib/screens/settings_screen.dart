@@ -3,13 +3,37 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/theme_provider.dart';
+import '../services/user_service.dart';
 import '../widgets/custom_text.dart';
 
-// ENHANCEMENT 3: Settings page.
-// The dark/light mode switch was moved here from the app bar.
-// It reads/updates ThemeProvider, so the whole app re-themes instantly.
+// Lab 2 - ENHANCEMENT 3: Settings page with the dark/light mode switch.
+// Lab 5 - ENHANCEMENT 3: Logout added here -> back to the login screen.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
+
+  Future<void> _logout(BuildContext context) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Log out?'),
+        content: const Text('You will need to sign in again.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    await userService.value.logout(); // clears session + Firebase signOut
+    if (!context.mounted) return;
+    Navigator.pushNamedAndRemoveUntil(context, '/signin', (_) => false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +69,26 @@ class SettingsScreen extends StatelessWidget {
               ),
               value: themeProvider.isDark,
               onChanged: (_) => themeProvider.toggleTheme(),
+            ),
+          ),
+          SizedBox(height: 20.h),
+          CustomText(
+            text: 'Account',
+            fontSize: 13.sp,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey,
+          ),
+          SizedBox(height: 8.h),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.logout, color: Colors.redAccent),
+              title: CustomText(
+                text: 'Log out',
+                fontSize: 15.sp,
+                color: Colors.redAccent,
+                fontWeight: FontWeight.w600,
+              ),
+              onTap: () => _logout(context),
             ),
           ),
         ],

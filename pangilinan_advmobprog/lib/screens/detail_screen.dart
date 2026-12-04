@@ -42,20 +42,24 @@ class _DetailScreenState extends State<DetailScreen> {
     setState(() => _adding = true);
     try {
       final userId = await _resolveUserId();
-      final cart = await CartService().addToCart(
-        userId: userId,
-        productId: product.id,
-        quantity: _quantity,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      String message;
+      if (userId <= 0) {
+        // Lab 5: Firebase account -> local session cart
+        CartService().addLocal(product, _quantity);
+        message = 'Added $_quantity × ${product.title} to cart';
+      } else {
+        final cart = await CartService().addToCart(
+          userId: userId,
+          productId: product.id,
+          quantity: _quantity,
+        );
+        message =
             'Added $_quantity × ${product.title} to cart '
-            '(cart #${cart.id}, total \$${cart.total.toStringAsFixed(2)})',
-          ),
-        ),
-      );
+            '(cart #${cart.id}, total \$${cart.total.toStringAsFixed(2)})';
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)

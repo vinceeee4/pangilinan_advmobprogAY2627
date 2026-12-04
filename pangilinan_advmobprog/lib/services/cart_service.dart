@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../constants.dart';
 import '../models/cart.dart';
+import '../models/product.dart';
 
 /// Talks to the /carts endpoints and converts JSON into [Cart] objects.
 class CartService {
@@ -40,6 +41,8 @@ class CartService {
   // ENHANCEMENT 3: GET $host/carts/user/{userId} -> carts of ONE user.
   // Returns the user's first cart, or null if the user has no cart.
   Future<Cart?> getCartByUserId(int userId) async {
+    // Lab 5: Firebase accounts have no DummyJSON id (id = 0) -> no API cart.
+    if (userId <= 0) return null;
     final response = await http.get(Uri.parse('$host/carts/user/$userId'));
 
     if (response.statusCode == 200) {
@@ -49,6 +52,29 @@ class CartService {
       return Cart.fromJson(cartsJson.first);
     } else {
       throw Exception('Failed to load cart of user $userId');
+    }
+  }
+
+  // Lab 5: Firebase accounts have no DummyJSON user, so POST /carts/add
+  // would fail; the item is added to the local session cart instead.
+  void addLocal(Product product, int quantity) {
+    final item = CartProduct(
+      id: product.id,
+      title: product.title,
+      price: product.price,
+      quantity: 0,
+      total: 0,
+      discountPercentage: product.discountPercentage,
+      discountedTotal: 0,
+      thumbnail: product.thumbnail,
+    );
+    final i = addedItems.indexWhere((e) => e.id == product.id);
+    if (i >= 0) {
+      addedItems[i] = addedItems[i].copyWith(
+        quantity: addedItems[i].quantity + quantity,
+      );
+    } else {
+      addedItems.add(item.copyWith(quantity: quantity));
     }
   }
 

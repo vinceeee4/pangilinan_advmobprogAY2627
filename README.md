@@ -107,3 +107,37 @@ The pattern is still Model → Service → Screen, but the service layer now als
 - **Enhancement 1** – Custom animated splash screen (gradient, logo fade/scale, loader) that implements persistent authentication.
 - **Enhancement 2** – Custom sign-in screen with form validation, show/hide password, loading state, error SnackBar and a demo-account hint.
 - **Enhancement 3** – `User` model + `ProfileScreen` UI (avatar, name, username, email, gender, id, log out) and the cart rendered by the saved user id.
+
+## Lab Activity 5: Firebase — discussion
+
+**Setup done for this lab:** Firebase project created in the console → `npm install -g firebase-tools` + `firebase login` → `dart pub global activate flutterfire_cli` → `flutterfire configure` (generates `lib/firebase_options.dart` and `firebase.json`) → *Email/Password* sign-in method enabled in **Authentication** → `flutter pub add firebase_core firebase_auth` → `Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)` in `main()` before `runApp`.
+
+**Workflow: DummyJSON vs Firebase**
+
+| Step | DummyJSON | Firebase |
+|---|---|---|
+| Sign up | No real sign-up: users already exist in `https://dummyjson.com/users` (adding is only simulated) | `SignUpScreen` → `UserService.createAccount()` → `FirebaseAuth.createUserWithEmailAndPassword`. The account really exists in the Firebase console. `updateUsername()` sets the `displayName`; first/last name, age and contact no. are saved with the profile. |
+| Sign in | `SignInScreen` (DummyJSON tab) → `loginUser()` → `POST /auth/login` with username + password → JSON with `accessToken` + `refreshToken` | `SignInScreen` (Firebase tab) → `signIn()` → `signInWithEmailAndPassword` → `UserCredential` with a Firebase `User` and an ID token |
+| Session | `saveUserData()` writes the JSON into SharedPreferences | `saveFirebaseSession()` converts the Firebase `User` into the **same keys** (`uid`, `email`, `username`, `accessToken`…) plus `loginType = firebase` |
+| Token refresh | `POST /auth/refresh` with the saved `refreshToken` | `user.getIdToken(true)`; the SDK also refreshes the ID token automatically every hour |
+| Persistent login | Splash checks the saved token | Splash checks the saved token **and** `FirebaseAuth.currentUser` (the SDK keeps its own session on the device) |
+| Update / delete | `PUT` / `DELETE /users/{id}` — simulated only | `updateDisplayName`, `reauthenticateWithCredential` + `updatePassword`, `delete()` — real changes |
+| Log out | Clear SharedPreferences | `FirebaseAuth.signOut()` + clear SharedPreferences |
+
+**Main idea of `UserService`**
+
+`UserService` is the single place that knows *how* authentication works. Screens only call methods such as `loginUser`, `firebaseLogin`, `firebaseSignUp`, `getUserData`, `changeUsername`, `changePassword`, `removeAccount` and `logout`. Whatever backend is used, the session is stored with the same SharedPreferences keys and read back with `getUserData()` / `getUser()`, so the splash, profile, cart and detail screens didn't need to know about Firebase. It is shared app-wide through `ValueNotifier<UserService> userService` (the handout pattern), so every screen uses the same instance. This is the **service / repository pattern**: swap or add a backend in one file without rewriting the UI.
+
+**Benefits of Firebase in this app**
+
+- **Real accounts**: users can actually sign up, change their password and delete their account; DummyJSON only fakes writes.
+- **Security handled for us**: passwords are hashed and stored by Google, sessions use short-lived signed ID tokens that refresh automatically, re-authentication is required for sensitive actions (`requires-recent-login`), and **Security Rules** can restrict which user may read or write which data.
+- **Less backend code**: no server to build for login, password reset, email verification or token management.
+- **Room to grow**: the same project adds Cloud Firestore (used for chat in Lab 6), Storage, Analytics, Crashlytics and push notifications.
+- **Clear error codes** (`invalid-credential`, `email-already-in-use`, `weak-password`…) that the app turns into friendly messages with `authErrorMessage()`.
+
+**Enhancements implemented**
+
+- **Enhancement 1** – `UserService` has `signIn`, `createAccount`, `signOut`, `updateUsername`, `deleteAccount` and `resetPasswordFromCurrentPassword`. *Log Out* (profile and settings) calls `logout()`, which signs out of Firebase, clears the session/token and returns to `/signin`.
+- **Enhancement 2** – DummyJSON and Firebase both work from the sign-in screen (toggle), with token refresh for both. New `SignUpScreen` with first name, last name, age, contact no., username, email and password (live checklist: 8+ chars, upper, lower, number, special) + confirm password.
+- **Enhancement 3** – `ProfileScreen` loads data via `UserService.getUserData()`, shows different details for each login type (Firebase: age, contact no., UID; DummyJSON: gender, user id) and lets the user update the username, change the password and delete the account. Logout is also available in **Settings**.

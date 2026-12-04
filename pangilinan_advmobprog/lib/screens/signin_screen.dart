@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../constants.dart';
+import '../models/user.dart';
 import '../services/user_service.dart';
 import '../widgets/custom_text.dart';
 
-// ENHANCEMENT 2: Custom sign-in screen using UserService.
-// Validates the form, calls POST /auth/login, saves the user to
-// SharedPreferences and replaces the route with /home.
+// Lab 4 - ENHANCEMENT 2: custom sign-in screen.
+// Lab 5 - ENHANCEMENT 2: the user picks the backend
+//   * DummyJSON -> username + password -> POST /auth/login
+//   * Firebase  -> email + password    -> FirebaseAuth.signInWithEmailAndPassword
+// Both save the same session keys, so the rest of the app is unchanged.
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
 
@@ -21,6 +24,9 @@ class _SignInScreenState extends State<SignInScreen> {
   final _passwordController = TextEditingController();
   bool _isLoading = false;
   bool _obscure = true;
+  String _loginType = LoginType.firebase;
+
+  bool get _isFirebase => _loginType == LoginType.firebase;
 
   @override
   void dispose() {
@@ -30,20 +36,26 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   void _login() async {
-    UserService userService = UserService();
+    final service = userService.value;
     // Validate first so the spinner never gets stuck on invalid input.
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _isLoading = true;
     });
     try {
-      final response = await userService.loginUser(
-        _usernameController.text.trim(),
-        _passwordController.text,
-      );
-
-      // Save user data to SharedPreferences
-      await userService.saveUserData(response);
+      final Map<String, dynamic> response;
+      if (_isFirebase) {
+        response = await service.firebaseLogin(
+          email: _usernameController.text.trim(),
+          password: _passwordController.text,
+        );
+      } else {
+        // loginUser() already saves the user to SharedPreferences
+        response = await service.loginUser(
+          _usernameController.text.trim(),
+          _passwordController.text,
+        );
+      }
 
       if (!mounted) return;
       setState(() {
@@ -56,9 +68,9 @@ class _SignInScreenState extends State<SignInScreen> {
       setState(() {
         _isLoading = false;
       });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Login failed: ${e.toString()}')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Login failed: ${authErrorMessage(e)}')),
+      );
     }
   }
 
@@ -98,14 +110,49 @@ class _SignInScreenState extends State<SignInScreen> {
                     color: Colors.grey,
                     textAlign: TextAlign.center,
                   ),
-                  SizedBox(height: 32.h),
+                  SizedBox(height: 24.h),
+                  // Lab 5: choose the authentication backend
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: LoginType.firebase,
+                        label: Text('Firebase'),
+                        icon: Icon(Icons.local_fire_department_outlined),
+                      ),
+                      ButtonSegment(
+                        value: LoginType.dummyJson,
+                        label: Text('DummyJSON'),
+                        icon: Icon(Icons.cloud_outlined),
+                      ),
+                    ],
+                    selected: {_loginType},
+                    onSelectionChanged: (s) => setState(() {
+                      _loginType = s.first;
+                      _formKey.currentState?.reset();
+                    }),
+                  ),
+                  SizedBox(height: 20.h),
                   TextFormField(
                     controller: _usernameController,
                     textInputAction: TextInputAction.next,
-                    decoration: _decoration('Username', Icons.person_outline),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Please enter your username'
-                        : null,
+                    keyboardType: _isFirebase
+                        ? TextInputType.emailAddress
+                        : TextInputType.text,
+                    decoration: _isFirebase
+                        ? _decoration('Email', Icons.mail_outline)
+                        : _decoration('Username', Icons.person_outline),
+                    validator: (v) {
+                      final value = v?.trim() ?? '';
+                      if (value.isEmpty) {
+                        return _isFirebase
+                            ? 'Please enter your email'
+                            : 'Please enter your username';
+                      }
+                      if (_isFirebase && !isValidEmail(value)) {
+                        return 'Enter a valid email address';
+                      }
+                      return null;
+                    },
                   ),
                   SizedBox(height: 16.h),
                   TextFormField(
@@ -157,20 +204,42 @@ class _SignInScreenState extends State<SignInScreen> {
                             ),
                     ),
                   ),
-                  SizedBox(height: 20.h),
-                  // Demo account hint (from https://dummyjson.com/users)
-                  Container(
-                    padding: EdgeInsets.all(12.r),
-                    decoration: BoxDecoration(
-                      color: kAccent.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12.r),
+                  SizedBox(height: 16.h),
+                  if (_isFirebase)
+                    // Lab 5 - ENHANCEMENT 2: go to the sign-up screen
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        CustomText(
+                          text: "Don't have an account?",
+                          fontSize: 13.sp,
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.pushNamed(context, '/signup'),
+                          child: CustomText(
+                            text: 'Sign up',
+                            fontSize: 13.sp,
+                            fontWeight: FontWeight.w700,
+                            color: kPrimary,
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    // Demo account hint (from https://dummyjson.com/users)
+                    Container(
+                      padding: EdgeInsets.all(12.r),
+                      decoration: BoxDecoration(
+                        color: kAccent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
+                      child: CustomText(
+                        text: 'Demo account: emilys / emilyspass',
+                        fontSize: 12.sp,
+                        textAlign: TextAlign.center,
+                      ),
                     ),
-                    child: CustomText(
-                      text: 'Demo account: emilys / emilyspass',
-                      fontSize: 12.sp,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -180,3 +249,7 @@ class _SignInScreenState extends State<SignInScreen> {
     );
   }
 }
+
+/// Simple email format check shared by the auth screens.
+bool isValidEmail(String value) =>
+    RegExp(r'^[\w.+-]+@[\w-]+(\.[\w-]+)+$').hasMatch(value);

@@ -17,7 +17,7 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  final UserService _userService = UserService();
+  final UserService _userService = userService.value;
 
   // Logo fade + scale animation
   late final AnimationController _controller = AnimationController(
@@ -53,6 +53,9 @@ class _SplashScreenState extends State<SplashScreen>
     if (!mounted) return;
 
     if (loggedIn) {
+      // Lab 5 - ENHANCEMENT 2: refresh the token of the saved session
+      // (Firebase ID token or DummyJSON /auth/refresh) before entering.
+      await _userService.refreshSession();
       final userData = await _userService.getUserData();
       if (!mounted) return;
       Navigator.pushReplacementNamed(context, '/home', arguments: userData);
